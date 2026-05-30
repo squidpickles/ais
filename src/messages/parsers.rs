@@ -15,10 +15,17 @@ use nom::IResult;
 #[cfg(feature = "alloc")]
 use crate::lib::std::{format, string::ToString};
 
-/// This is the maximum number of bytes that a 6-bit ASCII representation can turn into.
-/// The largest we see anywhere is 120 bits = 20 ASCII bytes.
+/// This is the maximum number of bytes that a 6-bit ASCII representation can turn into for the
+/// fixed-length fields (callsign, vessel_name, destination, vendor_id, model_serial, nav-aid
+/// name). The largest of those is 120 bits = 20 ASCII bytes. Variable-length free-text fields
+/// (types 12/14) use [`Ais6BitText`] instead.
 #[cfg(all(not(feature = "std"), not(feature = "alloc")))]
 const MAX_6BIT_ARRAY_BYTES: usize = 20;
+
+/// The largest valid AIS message is 1008 bits = 168 six-bit characters, so a 168-byte buffer
+/// holds the free text of any valid type 12/14 safety message.
+#[cfg(all(not(feature = "std"), not(feature = "alloc")))]
+const MAX_6BIT_TEXT_BYTES: usize = 168;
 
 pub fn parse_year(data: (&[u8], usize)) -> IResult<(&[u8], usize), Option<u16>> {
     map(take_bits(14u16), |year| match year {
@@ -62,44 +69,55 @@ pub type AsciiString = String<MAX_6BIT_ARRAY_BYTES>;
 #[cfg(any(feature = "std", feature = "alloc"))]
 pub type AsciiString = String;
 
+/// Free-text type for the variable-length safety messages (types 12/14). Sized to hold the
+/// text of any valid AIS message in the no-alloc build.
+#[cfg(all(not(feature = "std"), not(feature = "alloc")))]
+pub type Ais6BitText = String<MAX_6BIT_TEXT_BYTES>;
+#[cfg(any(feature = "std", feature = "alloc"))]
+pub type Ais6BitText = String;
+
 /// Converts a number of bits, represented as 6-bit ASCII, into a String
+#[cfg(any(feature = "std", feature = "alloc"))]
 pub fn parse_6bit_ascii(
     input: (&[u8], usize),
     size: usize,
 ) -> IResult<(&[u8], usize), AsciiString> {
     let char_count = size / 6;
-    #[cfg(any(feature = "std", feature = "alloc"))]
     let (input, bytes) = count(map_res(take_bits(6u8), sixbit_to_ascii), char_count)(input)?;
-    #[cfg(all(not(feature = "std"), not(feature = "alloc")))]
-    let (input, bytes) = count::<_, _, _, _, MAX_6BIT_ARRAY_BYTES>(
-        map_res(take_bits(6u8), sixbit_to_ascii),
-        char_count,
-    )(input)?;
-    #[cfg(any(feature = "std", feature = "alloc"))]
-    {
-        lib::std::str::from_utf8(&bytes)
-            .map(|val| {
-                (
-                    input,
-                    val.trim_start()
-                        .trim_end_matches('@')
-                        .trim_end()
-                        .to_string(),
-                )
-            })
-            .map_err(|_| nom::Err::Failure(nom::error::Error::new(input, ErrorKind::AlphaNumeric)))
-    }
-    #[cfg(all(not(feature = "std"), not(feature = "alloc")))]
-    {
-        lib::std::str::from_utf8(&bytes)
-            .map(|val| {
-                (
-                    input,
-                    val.trim_start().trim_end_matches('@').trim_end().into(),
-                )
-            })
-            .map_err(|_| nom::Err::Failure(nom::error::Error::new(input, ErrorKind::AlphaNumeric)))
-    }
+    lib::std::str::from_utf8(&bytes)
+        .map(|val| {
+            (
+                input,
+                val.trim_start()
+                    .trim_end_matches('@')
+                    .trim_end()
+                    .to_string(),
+            )
+        })
+        .map_err(|_| nom::Err::Failure(nom::error::Error::new(input, ErrorKind::AlphaNumeric)))
+}
+
+/// Converts a number of bits, represented as 6-bit ASCII, into a String.
+///
+/// The destination capacity `N` is inferred from the field being assigned to, and `char_count`
+/// is clamped to `N` so the backing `Vec` doesn't overflow even when `size` (e.g. an uncapped
+/// `remaining_bits`) is too large for the allocated buffer.
+#[cfg(all(not(feature = "std"), not(feature = "alloc")))]
+pub fn parse_6bit_ascii<const N: usize>(
+    input: (&[u8], usize),
+    size: usize,
+) -> IResult<(&[u8], usize), String<N>> {
+    let char_count = (size / 6).min(N);
+    let (input, bytes) =
+        count::<_, _, _, _, N>(map_res(take_bits(6u8), sixbit_to_ascii), char_count)(input)?;
+    lib::std::str::from_utf8(&bytes)
+        .map(|val| {
+            (
+                input,
+                val.trim_start().trim_end_matches('@').trim_end().into(),
+            )
+        })
+        .map_err(|_| nom::Err::Failure(nom::error::Error::new(input, ErrorKind::AlphaNumeric)))
 }
 
 /// Gets the message type from the first byte of supplied data

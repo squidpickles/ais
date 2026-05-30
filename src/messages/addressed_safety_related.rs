@@ -14,7 +14,7 @@ pub struct AddressedSafetyRelatedMessage {
     pub seqno: u8,
     pub dest_mmsi: u32,
     pub retransmit: bool,
-    pub text: AsciiString,
+    pub text: Ais6BitText,
 }
 
 impl<'a> AisMessageType<'a> for AddressedSafetyRelatedMessage {

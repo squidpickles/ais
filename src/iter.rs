@@ -6,7 +6,7 @@ use crate::AisParser;
 /// parsed [`AisMessage`]s. Incomplete (multi-fragment) sentences are accumulated
 /// internally until a complete message is ready.
 ///
-/// Created by [`AisParser::iter()`].
+/// Created by [`AisParser::iter_messages()`].
 pub struct AisMessageIterator<I> {
     inner: I,
     parser: AisParser,

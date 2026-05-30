@@ -178,7 +178,8 @@ const DEARMOR: [u8; 256] = {
 /// as part of the main sentence.
 ///
 /// Returns an error if any of the individual bytes cannot be converted
-/// to a valid 6-bit chunk.
+/// to a valid 6-bit chunk. Also returns an error if `fill_bits >= 6`, or if
+/// `data` is empty with a non-zero `fill_bits`.
 ///
 /// Uses lookup-based four-to-three packing. Algorithm developed by Henrik Holm.
 /// Described in Holm and Mellegård,
@@ -188,6 +189,12 @@ const DEARMOR: [u8; 256] = {
 /// Supply a fill count of 0..=5, and zero for empty input.
 /// See <https://gpsd.gitlab.io/gpsd/AIVDM.html> for more details.
 pub fn unarmor(data: &[u8], fill_bits: usize) -> Result<AisRawData> {
+    if fill_bits >= 6 {
+        return Err("fill_bits out of range (must be < 6)".into());
+    }
+    if data.is_empty() && fill_bits != 0 {
+        return Err("fill_bits specified with no data".into());
+    }
     let bit_count = data.len() * 6;
     let byte_count = (bit_count / 8) + (!bit_count.is_multiple_of(8) as usize);
     #[cfg(any(feature = "std", feature = "alloc"))]
@@ -391,6 +398,28 @@ mod tests {
         let input = b"9qW";
         let result = unarmor(input, 3).unwrap();
         assert_eq!([0b0010_0111, 0b1001_1000, 0b0000_0000], &result[..]);
+    }
+
+    #[test]
+    fn unarmor_empty_no_fill() {
+        let result = unarmor(b"", 0).unwrap();
+        assert_eq!(0, result.len());
+    }
+
+    #[test]
+    fn unarmor_empty_with_fill_errors() {
+        assert!(unarmor(b"", 3).is_err());
+    }
+
+    #[test]
+    fn unarmor_fill_bits_out_of_range_errors() {
+        assert!(unarmor(b"9", 7).is_err());
+        assert!(unarmor(b"9", 8).is_err());
+    }
+
+    #[test]
+    fn unarmor_fill_bits_boundary_ok() {
+        assert!(unarmor(b"9", 5).is_ok());
     }
     // TODO: test parse i32
 }

@@ -14,6 +14,11 @@ use nom::IResult;
 
 pub const MAX_SENTENCE_SIZE_BYTES: usize = 384;
 
+/// Maximum length, in bytes, of a single NMEA line (including any leading tag block).
+/// Inputs longer than this are rejected to bound memory use. Generous relative to the
+/// NMEA 0183 82-char limit to allow for NMEA 4.0 tag blocks.
+pub const MAX_SENTENCE_LINE_BYTES: usize = 1024;
+
 #[cfg(any(feature = "std", feature = "alloc"))]
 pub type AisRawData = lib::std::vec::Vec<u8>;
 #[cfg(all(not(feature = "std"), not(feature = "alloc")))]
@@ -348,6 +353,13 @@ fn parse_ais_sentence(data: &[u8]) -> IResult<&[u8], AisSentence> {
 
 /// Named parser for an overall NMEA 0183 sentence
 fn parse_nmea_sentence(data: &[u8]) -> IResult<&[u8], (&[u8], AisSentence, u8)> {
+    #[cfg(any(feature = "std", feature = "alloc"))]
+    if data.len() > MAX_SENTENCE_LINE_BYTES {
+        return Err(nom::Err::Failure(nom::error::Error::new(
+            data,
+            nom::error::ErrorKind::TooLarge,
+        )));
+    }
     let (data, _) = opt(delimited(tag("\\"), take_until("\\"), tag("\\")))(data)?;
     let (data, _) = alt((tag("!"), tag("$")))(data)?;
     let (data, raw) = peek(take_until("*"))(data)?;
@@ -607,5 +619,15 @@ mod tests {
                 result4
             );
         }
+    }
+
+    #[test]
+    fn parse_raw_rejects_oversized_line() {
+        // An input longer than MAX_SENTENCE_LINE_BYTES is rejected rather than
+        // allocating proportionally to its length.
+        let mut oversized = b"!AIVDM,1,1,,A,".to_vec();
+        oversized.resize(MAX_SENTENCE_LINE_BYTES + 1, b'0');
+        let mut parser = AisParser::new();
+        assert!(parser.parse_raw(&oversized).is_err());
     }
 }

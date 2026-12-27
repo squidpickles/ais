@@ -1,32 +1,44 @@
-use ais::sentence::{AisFragments, AisParser};
-use std::io;
-use std::io::BufRead;
+use ais::sentence::{AisFragments, AisParser, MAX_SENTENCE_LINE_BYTES};
+use std::io::{self, BufRead, ErrorKind, Read, Write};
 
-fn parse_nmea_line(parser: &mut AisParser, line: &[u8]) -> Result<(), ais::errors::Error> {
-    let sentence = parser.parse(line)?;
-    if let AisFragments::Complete(sentence) = sentence {
-        println!(
-            "{:?}\t{:?}",
-            String::from_utf8_lossy(line),
-            sentence.message
-        );
+fn read_line(input: &mut impl BufRead, line: &mut Vec<u8>) -> io::Result<bool> {
+    line.clear();
+    let limit = MAX_SENTENCE_LINE_BYTES + 1;
+    input.by_ref().take(limit as u64).read_until(b'\n', line)?;
+    if line.is_empty() {
+        return Ok(false);
+    }
+    if line.last() == Some(&b'\n') {
+        line.pop();
+    } else if line.len() == limit {
+        input.skip_until(b'\n')?;
+    }
+    Ok(true)
+}
+
+fn run() -> io::Result<()> {
+    let mut parser = AisParser::new();
+    let mut input = io::stdin().lock();
+    let mut output = io::stdout().lock();
+    let mut errors = io::stderr().lock();
+    let mut line = Vec::new();
+
+    while read_line(&mut input, &mut line)? {
+        let text = String::from_utf8_lossy(&line);
+        match parser.parse(&line) {
+            Ok(AisFragments::Complete(sentence)) => {
+                writeln!(output, "{:?}\t{:?}", text, sentence.message)?;
+            }
+            Ok(AisFragments::Incomplete(_)) => {}
+            Err(err) => writeln!(errors, "{:?}\t{:?}", text, err)?,
+        }
     }
     Ok(())
 }
 
-fn main() {
-    let mut parser = AisParser::new();
-    let stdin = io::stdin();
-    {
-        let handle = stdin.lock();
-
-        handle
-            .split(b'\n')
-            .map(|line| line.unwrap())
-            .for_each(|line| {
-                parse_nmea_line(&mut parser, &line).unwrap_or_else(|err| {
-                    eprintln!("{:?}\t{:?}", String::from_utf8_lossy(&line), err);
-                });
-            });
+fn main() -> io::Result<()> {
+    match run() {
+        Err(err) if err.kind() == ErrorKind::BrokenPipe => Ok(()),
+        result => result,
     }
 }

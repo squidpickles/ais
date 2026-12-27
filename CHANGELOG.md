@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `messages::Bitstream`, which holds unarmored data and its exact length in bits
 - `types::AsciiString`, `Ais6BitText` and `BinaryPayload`
 - `navigation::parse_longitude_min_10()` and `parse_latitude_min_10()`
+- NMEA tag blocks are parsed, and available as `AisSentence::tag_block` ([#15](https://github.com/squidpickles/ais/issues/15))
 
 ### Changed
 - **Breaking:** longitude and latitude are now `f64`, including the return types of `navigation::parse_longitude()` and `parse_latitude()`
@@ -21,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking:** `u8` to `ShipType` conversion is now `TryFrom` instead of `From`, which panicked on 0 and values over 99
 - **Breaking:** Static Data Report (type 24) part B has a new `mothership_mmsi` field for auxiliary craft, whose dimensions are 0 when it is set
 - **Breaking:** `AidToNavigationReport::name` is now an `AidName`, which holds up to 34 characters without `alloc`
+- **Breaking:** `AisSentence` has a new `tag_block` field
 - Edition 2024
 - **Breaking:** binary data (types 6, 8 and 17) no longer includes extra padding bytes; a final partial byte is padded with zeros
 - **Breaking:** unsupported message types are returned as `AisMessage::Unsupported`, and `Error::UnsupportedMessageType` is removed

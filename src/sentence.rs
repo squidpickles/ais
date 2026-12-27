@@ -3,6 +3,7 @@
 use crate::collections::{List, extend_from_slice, from_slice};
 use crate::errors::{Error, Result};
 use crate::messages::{self, AisMessage};
+use crate::tag_block::TagBlock;
 use nom::branch::alt;
 use nom::bytes::complete::{tag, take, take_until};
 use nom::character::complete::{anychar, digit1};
@@ -114,6 +115,7 @@ impl From<AisFragments> for Result<AisSentence> {
 struct FragmentSlot {
     fragment_number: u8,
     data: AisRawData,
+    tag_block: Option<Result<TagBlock>>,
 }
 
 const NUM_MESSAGE_SLOTS: usize = 10; // 10 possible message IDs, so this allocates one per ID
@@ -177,7 +179,7 @@ impl AisParser {
     /// complete a message, if they are fragments. AIS data will be passed along raw.
     pub fn parse_raw(&mut self, line: &[u8]) -> Result<AisFragments> {
         let (_, (data, mut ais_sentence, checksum)) = parse_nmea_sentence(line)?;
-        Self::check_checksum(data, checksum)?;
+        check_checksum(data, checksum)?;
 
         if !ais_sentence.is_fragment() {
             return Ok(AisFragments::Complete(ais_sentence));
@@ -186,7 +188,10 @@ impl AisParser {
         let idx = self.slot_index(&ais_sentence)?;
 
         if ais_sentence.fragment_number == 1 {
-            self.slots[idx] = Some(FragmentSlot::default());
+            self.slots[idx] = Some(FragmentSlot {
+                tag_block: ais_sentence.tag_block.clone(),
+                ..Default::default()
+            });
         }
 
         self.extend_slot(idx, &ais_sentence)?;
@@ -206,6 +211,9 @@ impl AisParser {
                 .take()
                 .ok_or_else(|| Error::from("Missing fragment slot data"))?;
             ais_sentence.data = slot.data;
+            if slot.tag_block.is_some() {
+                ais_sentence.tag_block = slot.tag_block;
+            }
             Ok(AisFragments::Complete(ais_sentence))
         }
     }
@@ -251,18 +259,18 @@ impl AisParser {
         }
         result
     }
+}
 
-    /// Verifies the AIS sentence checksum
-    fn check_checksum(sentence: &[u8], expected_checksum: u8) -> Result<u8> {
-        let received_checksum = sentence.iter().fold(0u8, |acc, &item| acc ^ item);
-        if expected_checksum != received_checksum {
-            Err(Error::Checksum {
-                expected: expected_checksum,
-                found: received_checksum,
-            })
-        } else {
-            Ok(received_checksum)
-        }
+/// Verifies an NMEA checksum, which is the XOR of all bytes in `data`
+pub(crate) fn check_checksum(data: &[u8], expected_checksum: u8) -> Result<u8> {
+    let received_checksum = data.iter().fold(0u8, |acc, &item| acc ^ item);
+    if expected_checksum != received_checksum {
+        Err(Error::Checksum {
+            expected: expected_checksum,
+            found: received_checksum,
+        })
+    } else {
+        Ok(received_checksum)
     }
 }
 
@@ -279,6 +287,11 @@ pub struct AisSentence {
     pub fill_bit_count: u8,
     pub message_type: u8,
     pub message: Option<AisMessage>,
+    /// Metadata sent in front of the sentence, or `None` if there was none. A corrupt
+    /// tag block is an error here, but does not prevent the sentence from being parsed.
+    /// A completed multi-fragment message has the tag block of its first fragment, or
+    /// that of its last fragment if the first had none.
+    pub tag_block: Option<Result<TagBlock>>,
 }
 
 impl AisSentence {
@@ -349,6 +362,7 @@ fn parse_ais_sentence(data: &[u8]) -> IResult<&[u8], AisSentence> {
             fill_bit_count,
             message_type,
             message: None,
+            tag_block: None,
         },
     ))
 }
@@ -361,11 +375,12 @@ fn parse_nmea_sentence(data: &[u8]) -> IResult<&[u8], (&[u8], AisSentence, u8)> 
             nom::error::ErrorKind::TooLarge,
         )));
     }
-    let (data, _) = opt(delimited(tag("\\"), take_until("\\"), tag("\\"))).parse(data)?;
+    let (data, tag_block) = opt(delimited(tag("\\"), take_until("\\"), tag("\\"))).parse(data)?;
     let (data, _) = alt((tag("!"), tag("$"))).parse(data)?;
     let (data, raw) = peek(take_until("*")).parse(data)?;
-    let (data, msg) = terminated(parse_ais_sentence, tag("*")).parse(data)?;
+    let (data, mut msg) = terminated(parse_ais_sentence, tag("*")).parse(data)?;
     let (data, checksum) = verify(hex_u32, |val| val <= &0xff).parse(data)?;
+    msg.tag_block = tag_block.map(TagBlock::parse);
     Ok((data, (raw, msg, checksum as u8)))
 }
 
@@ -407,6 +422,7 @@ mod tests {
                 fill_bit_count: 0,
                 message_type: 21,
                 message: None,
+                tag_block: None,
             }
         );
     }
@@ -433,6 +449,7 @@ mod tests {
                 fill_bit_count: 0,
                 message_type: 21,
                 message: None,
+                tag_block: None,
             }
         );
         assert_eq!((result.1).2, 122);
@@ -455,6 +472,7 @@ mod tests {
                 fill_bit_count: 0,
                 message_type: 21,
                 message: None,
+                tag_block: None,
             })
         );
     }
@@ -519,6 +537,7 @@ mod tests {
                 fill_bit_count: 0,
                 message_type: 21,
                 message: None,
+                tag_block: Some(TagBlock::parse(b"s:2573345,c:1696241893*00")),
             }
         );
         assert_eq!((result.1).2, 122);

@@ -57,6 +57,31 @@ if let AisFragments::Complete(sentence) = parser.parse(line)? {
 # Ok::<(), ais::errors::Error>(())
 ```
 
+### Tag blocks
+
+If a sentence starts with an NMEA 4.0 tag block, its metadata is available as `tag_block`:
+
+```rust
+use ais::{AisFragments, AisParser};
+
+let line = br"\s:2573435,c:1699169531*03\!BSVDM,1,1,,B,13md`u0P00PoLB4V`C8=;wvF24r0,0*0F";
+
+let mut parser = AisParser::new();
+if let AisFragments::Complete(sentence) = parser.parse(line)? {
+    match sentence.tag_block {
+        Some(Ok(tag_block)) => {
+            assert_eq!(tag_block.source.as_deref(), Some("2573435"));
+            assert_eq!(tag_block.timestamp, Some(1699169531));
+        }
+        Some(Err(err)) => println!("Corrupt tag block: {err}"),
+        None => println!("No tag block"),
+    }
+}
+# Ok::<(), ais::errors::Error>(())
+```
+
+A corrupt tag block does not prevent the sentence itself from being parsed.
+
 ## Supported message types
 
 These message types are decoded:

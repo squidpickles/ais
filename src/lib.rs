@@ -39,6 +39,7 @@ pub mod errors;
 pub mod iter;
 pub mod messages;
 pub mod sentence;
+pub mod tag_block;
 
 pub use errors::Result;
 pub use sentence::{AisFragments, AisParser};

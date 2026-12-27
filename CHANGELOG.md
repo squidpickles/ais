@@ -30,6 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Text in all messages is decoded without intermediate allocations, and message decoding no longer uses `nom`
 - The `std` feature now enables the `alloc` feature
 - Default features of `heapless` are disabled
+- **Breaking:** `nom` is updated to 8 and `heapless` to 0.9; both appear in the public API (`From<nom::Err<E>>` for `Error`, and collection types without `alloc`)
 
 ### Fixed
 - `AisSentence::message_type` is now decoded from the armored payload, and fragments report the type of the first fragment

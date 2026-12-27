@@ -3,13 +3,13 @@
 use crate::collections::{List, extend_from_slice, from_slice};
 use crate::errors::{Error, Result};
 use crate::messages::{self, AisMessage};
-use nom::IResult;
 use nom::branch::alt;
 use nom::bytes::complete::{tag, take, take_until};
 use nom::character::complete::{anychar, digit1};
 use nom::combinator::{map, map_res, opt, peek, verify};
 use nom::number::complete::hex_u32;
 use nom::sequence::{delimited, terminated};
+use nom::{IResult, Parser};
 
 pub const MAX_SENTENCE_SIZE_BYTES: usize = 384;
 
@@ -295,31 +295,31 @@ impl AisSentence {
 
 /// Converts bytes representing an ASCII number to a string slice
 fn parse_numeric_string(data: &[u8]) -> IResult<&[u8], &str> {
-    map_res(digit1, core::str::from_utf8)(data)
+    map_res(digit1, core::str::from_utf8).parse(data)
 }
 
 /// Converts bytes representing an ASCII number to a u8
 fn parse_u8_digit(data: &[u8]) -> IResult<&[u8], u8> {
-    map_res(parse_numeric_string, core::str::FromStr::from_str)(data)
+    map_res(parse_numeric_string, core::str::FromStr::from_str).parse(data)
 }
 
 /// Named parser for the AIS portion of an NMEA sentence
 fn parse_ais_sentence(data: &[u8]) -> IResult<&[u8], AisSentence> {
-    let (data, talker_id) = map(take(2u8), Into::into)(data)?;
-    let (data, report_type) = map(take(3u8), Into::into)(data)?;
+    let (data, talker_id) = map(take(2u8), Into::into).parse(data)?;
+    let (data, report_type) = map(take(3u8), Into::into).parse(data)?;
     let (data, _) = tag(",")(data)?;
     let (data, num_fragments) = parse_u8_digit(data)?;
     let (data, _) = tag(",")(data)?;
     let (data, fragment_number) = parse_u8_digit(data)?;
     let (data, _) = tag(",")(data)?;
-    let (data, message_id) = opt(parse_u8_digit)(data)?;
+    let (data, message_id) = opt(parse_u8_digit).parse(data)?;
     let (data, _) = tag(",")(data)?;
     let (data, channel_bytes) = take_until(",")(data)?;
-    let (_, channel) = opt(anychar)(channel_bytes)?;
+    let (_, channel) = opt(anychar).parse(channel_bytes)?;
     let (data, _) = tag(",")(data)?;
     let (data, ais_data) = take_until(",")(data)?;
     let (data, _) = tag(",")(data)?;
-    let (data, fill_bit_count) = verify(parse_u8_digit, |val| *val < 6)(data)?;
+    let (data, fill_bit_count) = verify(parse_u8_digit, |val| *val < 6).parse(data)?;
     let message_type = ais_data
         .first()
         .copied()
@@ -361,11 +361,11 @@ fn parse_nmea_sentence(data: &[u8]) -> IResult<&[u8], (&[u8], AisSentence, u8)> 
             nom::error::ErrorKind::TooLarge,
         )));
     }
-    let (data, _) = opt(delimited(tag("\\"), take_until("\\"), tag("\\")))(data)?;
-    let (data, _) = alt((tag("!"), tag("$")))(data)?;
-    let (data, raw) = peek(take_until("*"))(data)?;
-    let (data, msg) = terminated(parse_ais_sentence, tag("*"))(data)?;
-    let (data, checksum) = verify(hex_u32, |val| val <= &0xff)(data)?;
+    let (data, _) = opt(delimited(tag("\\"), take_until("\\"), tag("\\"))).parse(data)?;
+    let (data, _) = alt((tag("!"), tag("$"))).parse(data)?;
+    let (data, raw) = peek(take_until("*")).parse(data)?;
+    let (data, msg) = terminated(parse_ais_sentence, tag("*")).parse(data)?;
+    let (data, checksum) = verify(hex_u32, |val| val <= &0xff).parse(data)?;
     Ok((data, (raw, msg, checksum as u8)))
 }
 

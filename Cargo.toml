@@ -18,8 +18,8 @@ alloc = []
 default = ["std"]
 
 [dependencies]
-nom = { version = "7", default-features = false }
-heapless = { version = "0.7", default-features = false }
+nom = { version = "8", default-features = false }
+heapless = { version = "0.9", default-features = false }
 
 [[bin]]
 name = "aisparser"

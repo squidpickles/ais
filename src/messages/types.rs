@@ -1,4 +1,48 @@
 //! Common data types
+use super::bits::BitReader;
+use crate::collections::{push, List, Text};
+use crate::errors::Result;
+
+/// Text of a fixed-length field, such as a name or call sign. The largest is 120 bits,
+/// or 20 characters.
+pub type AsciiString = Text<20>;
+
+/// Free-form text of a variable-length message (types 12 and 14). The largest valid AIS
+/// message is 1008 bits, or 168 characters.
+pub type Ais6BitText = Text<168>;
+
+/// Application-specific or correction data carried by a message (types 6, 8 and 17),
+/// packed into bytes. If the data is not a whole number of bytes, the last one is padded
+/// with zeros.
+pub type BinaryPayload = List<u8, 119>;
+
+/// Acknowledgement of a single message (types 7 and 13)
+#[derive(Debug, PartialEq, Eq)]
+pub struct Acknowledgement {
+    pub mmsi: u32,
+    pub seq_num: u8,
+}
+
+/// The acknowledgements in a single message, of which there are one to four
+pub type AcknowledgementList = List<Acknowledgement, 4>;
+
+impl Acknowledgement {
+    pub(crate) fn read(bits: &mut BitReader) -> Result<Self> {
+        Ok(Self {
+            mmsi: bits.u32(30)?,
+            seq_num: bits.u8(2)?,
+        })
+    }
+
+    pub(crate) fn read_list(bits: &mut BitReader) -> Result<AcknowledgementList> {
+        let mut acks = AcknowledgementList::default();
+        push(&mut acks, Self::read(bits)?)?;
+        while acks.len() < 4 && bits.remaining() >= 32 {
+            push(&mut acks, Self::read(bits)?)?;
+        }
+        Ok(acks)
+    }
+}
 
 /// Electronic Position Fixing Device type. This is the
 /// type of device used for determining the object's

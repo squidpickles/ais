@@ -1,12 +1,8 @@
 //! Static Data Report (type 24)
-use super::parsers::*;
+use super::bits::BitReader;
 use super::types::*;
-use super::AisMessageType;
+use super::Bitstream;
 use crate::errors::Result;
-use crate::lib;
-use nom::bits::{bits, complete::take as take_bits};
-use nom::combinator::map;
-use nom::IResult;
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct StaticDataReport {
@@ -14,17 +10,6 @@ pub struct StaticDataReport {
     pub repeat_indicator: u8,
     pub mmsi: u32,
     pub message_part: MessagePart,
-}
-
-impl<'a> AisMessageType<'a> for StaticDataReport {
-    fn name(&self) -> &'static str {
-        "Static Data Report"
-    }
-
-    fn parse(data: &'a [u8]) -> Result<Self> {
-        let (_, report) = parse_message(data)?;
-        Ok(report)
-    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -54,69 +39,39 @@ pub enum MessagePart {
     Unknown(u8),
 }
 
-fn parse_message_part(data: (&[u8], usize)) -> IResult<(&[u8], usize), MessagePart> {
-    let (data, part_number) = take_bits(2u8)(data)?;
-    match part_number {
-        0 => {
-            // Part A
-            let (data, vessel_name) = parse_6bit_ascii(data, 120)?;
-            // Senders occasionally skip sending the spare bits, so this is optional
-            let (data, _spare) =
-                take_bits::<_, u8, _, _>(lib::std::cmp::min(remaining_bits(data), 7))(data)?;
-            Ok((data, MessagePart::PartA { vessel_name }))
-        }
-        1 => {
-            // Part B
-            let (data, ship_type) = map(take_bits(8u8), ShipType::parse)(data)?;
-            // vendor ID sometimes is a long string, and sometimes is a short string with attached model
-            // and serial number. We'll parse both ways and present them
-            let (data, vendor_id) = parse_6bit_ascii(data, 18)?;
-            let (_, model_serial) = parse_6bit_ascii(data, 24)?;
-            let (data, unit_model_code) = take_bits(4u8)(data)?;
-            let (data, serial_number) = take_bits(20u32)(data)?;
-            let (data, callsign) = parse_6bit_ascii(data, 42)?;
-            let (data, dimension_to_bow) = take_bits(9u16)(data)?;
-            let (data, dimension_to_stern) = take_bits(9u16)(data)?;
-            let (data, dimension_to_port) = take_bits(6u16)(data)?;
-            let (data, dimension_to_starboard) = take_bits(6u16)(data)?;
-            let (data, _spare) = take_bits::<_, u8, _, _>(6u8)(data)?;
-            Ok((
-                data,
-                MessagePart::PartB {
-                    ship_type,
-                    vendor_id,
-                    model_serial,
-                    unit_model_code,
-                    serial_number,
-                    callsign,
-                    dimension_to_bow,
-                    dimension_to_stern,
-                    dimension_to_port,
-                    dimension_to_starboard,
-                },
-            ))
-        }
-        2 | 3 => Ok((data, MessagePart::Unknown(part_number))),
-        _ => unreachable!(),
+impl MessagePart {
+    pub(crate) fn read(bits: &mut BitReader) -> Result<Self> {
+        Ok(match bits.u8(2)? {
+            0 => Self::PartA {
+                vessel_name: bits.text(120)?,
+            },
+            1 => Self::PartB {
+                ship_type: ShipType::parse(bits.u8(8)?),
+                vendor_id: bits.text(18)?,
+                model_serial: bits.clone().text(24)?,
+                unit_model_code: bits.u8(4)?,
+                serial_number: bits.u32(20)?,
+                callsign: bits.text(42)?,
+                dimension_to_bow: bits.u16(9)?,
+                dimension_to_stern: bits.u16(9)?,
+                dimension_to_port: bits.u16(6)?,
+                dimension_to_starboard: bits.u16(6)?,
+            },
+            part_number => Self::Unknown(part_number),
+        })
     }
 }
 
-fn parse_message(data: &[u8]) -> IResult<&[u8], StaticDataReport> {
-    bits(move |data| -> IResult<_, _> {
-        let (data, message_type) = take_bits(6u8)(data)?;
-        let (data, repeat_indicator) = take_bits(2u8)(data)?;
-        let (data, mmsi) = take_bits(30u32)(data)?;
-        let (data, message_part) = parse_message_part(data)?;
-        Ok((
-            data,
-            StaticDataReport {
-                message_type,
-                repeat_indicator,
-                mmsi,
-                message_part,
-            },
-        ))
-    })(data)
+impl StaticDataReport {
+    pub fn parse(bits: &Bitstream) -> Result<Self> {
+        let mut bits = bits.reader();
+        Ok(Self {
+            message_type: bits.u8(6)?,
+            repeat_indicator: bits.u8(2)?,
+            mmsi: bits.u32(30)?,
+            message_part: MessagePart::read(&mut bits)?,
+        })
+    }
 }
 
 #[cfg(test)]
@@ -128,7 +83,7 @@ mod tests {
     fn test_part_a_message() {
         let bytestream = b"H6:lEgQL4r1<QDr0P4pN3KSKP00";
         let bitstream = crate::messages::unarmor(bytestream, 0).unwrap();
-        let message = StaticDataReport::parse(bitstream.as_ref()).unwrap();
+        let message = StaticDataReport::parse(&bitstream).unwrap();
         assert_eq!(message.mmsi, 413996478);
         match message.message_part {
             MessagePart::PartA { vessel_name } => {
@@ -142,7 +97,7 @@ mod tests {
     fn test_part_b_main_vessel_message() {
         let bytestream = b"H3mr@L4NC=D62?P<7nmpl00@8220";
         let bitstream = crate::messages::unarmor(bytestream, 0).unwrap();
-        let message = StaticDataReport::parse(bitstream.as_ref()).unwrap();
+        let message = StaticDataReport::parse(&bitstream).unwrap();
         assert_eq!(message.mmsi, 257855600);
         match message.message_part {
             MessagePart::PartB {
@@ -167,7 +122,7 @@ mod tests {
     fn test_part_b_auxiliary_vessel_message() {
         let bytestream = b"H>cfmI4UFC@0DAN00000000H3110";
         let bitstream = crate::messages::unarmor(bytestream, 0).unwrap();
-        let message = StaticDataReport::parse(bitstream.as_ref()).unwrap();
+        let message = StaticDataReport::parse(&bitstream).unwrap();
         assert_eq!(message.mmsi, 985380196);
         match message.message_part {
             MessagePart::PartB {

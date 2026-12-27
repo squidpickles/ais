@@ -1,7 +1,6 @@
 //! Handlers for AIS messages at the NMEA sentence layer
 
-use crate::lib;
-
+use crate::collections::{extend_from_slice, from_slice, List};
 use crate::errors::{Error, Result};
 use crate::messages::{self, AisMessage};
 use nom::branch::alt;
@@ -19,10 +18,7 @@ pub const MAX_SENTENCE_SIZE_BYTES: usize = 384;
 /// NMEA 0183 82-char limit to allow for NMEA 4.0 tag blocks.
 pub const MAX_SENTENCE_LINE_BYTES: usize = 1024;
 
-#[cfg(any(feature = "std", feature = "alloc"))]
-pub type AisRawData = lib::std::vec::Vec<u8>;
-#[cfg(all(not(feature = "std"), not(feature = "alloc")))]
-pub type AisRawData = lib::std::vec::Vec<u8, MAX_SENTENCE_SIZE_BYTES>;
+pub type AisRawData = List<u8, MAX_SENTENCE_SIZE_BYTES>;
 
 #[derive(PartialEq, Eq, Debug)]
 /// Represents the NMEA sentence type of an AIS message
@@ -147,11 +143,10 @@ impl AisParser {
     }
 
     /// Parses `line` as an AIS message. If the checksum matches and the message
-    /// is complete (i.e. it is not a fragment), and the message type is also
-    /// supported, this will return the message itself. Does not return the NMEA
-    /// sentence information or raw AIS data; if that's needed, use the lower-level
-    /// [`AisParser::parse()`] method instead. Unsupported message types will return
-    /// [`Error::UnsupportedMessageType`].
+    /// is complete (i.e. it is not a fragment), this will return the message itself.
+    /// Does not return the NMEA sentence information or raw AIS data; if that's needed,
+    /// use the lower-level [`AisParser::parse()`] method instead. Unsupported message
+    /// types will return [`AisMessage::Unsupported`].
     pub fn parse_message(&mut self, line: &[u8]) -> Result<Option<AisMessage>> {
         match self.parse(line)? {
             AisFragments::Complete(sentence) => Ok(sentence.message),
@@ -166,7 +161,7 @@ impl AisParser {
     /// be passed along raw. See [`AisParser::parse_raw()`] if you don't need the message
     /// parsing. See [`AisParser::parse_message()`] if you only want the message, for a
     /// higher-level interface.
-    /// Unsupported message types will return [`Error::UnsupportedMessageType`].
+    /// Unsupported message types will return [`AisMessage::Unsupported`].
     pub fn parse(&mut self, line: &[u8]) -> Result<AisFragments> {
         let mut result = self.parse_raw(line)?;
         if let AisFragments::Complete(ref mut ais_sentence) = result {
@@ -195,6 +190,14 @@ impl AisParser {
         }
 
         self.extend_slot(idx, &ais_sentence)?;
+
+        if let Some(message_type) = self.slots[idx]
+            .as_ref()
+            .and_then(|slot| slot.data.first().copied())
+            .and_then(messages::dearmor)
+        {
+            ais_sentence.message_type = message_type;
+        }
 
         if ais_sentence.has_more() {
             Ok(AisFragments::Incomplete(ais_sentence))
@@ -242,18 +245,11 @@ impl AisParser {
 
         slot.fragment_number = sentence.fragment_number;
 
-        #[cfg(any(feature = "std", feature = "alloc"))]
-        slot.data.extend_from_slice(&sentence.data);
-
-        #[cfg(all(not(feature = "std"), not(feature = "alloc")))]
-        {
-            if slot.data.extend_from_slice(&sentence.data).is_err() {
-                *slot_option = None;
-                return Err(Error::from("Vec is full on extend_from_slice"));
-            }
+        let result = extend_from_slice(&mut slot.data, &sentence.data);
+        if result.is_err() {
+            *slot_option = None;
         }
-
-        Ok(())
+        result
     }
 
     /// Verifies the AIS sentence checksum
@@ -299,12 +295,12 @@ impl AisSentence {
 
 /// Converts bytes representing an ASCII number to a string slice
 fn parse_numeric_string(data: &[u8]) -> IResult<&[u8], &str> {
-    map_res(digit1, lib::std::str::from_utf8)(data)
+    map_res(digit1, core::str::from_utf8)(data)
 }
 
 /// Converts bytes representing an ASCII number to a u8
 fn parse_u8_digit(data: &[u8]) -> IResult<&[u8], u8> {
-    map_res(parse_numeric_string, lib::std::str::FromStr::from_str)(data)
+    map_res(parse_numeric_string, core::str::FromStr::from_str)(data)
 }
 
 /// Named parser for the AIS portion of an NMEA sentence
@@ -324,11 +320,17 @@ fn parse_ais_sentence(data: &[u8]) -> IResult<&[u8], AisSentence> {
     let (data, ais_data) = take_until(",")(data)?;
     let (data, _) = tag(",")(data)?;
     let (data, fill_bit_count) = verify(parse_u8_digit, |val| *val < 6)(data)?;
-    let (_, message_type) = messages::message_type(ais_data)?;
-    #[cfg(any(feature = "std", feature = "alloc"))]
-    let ais_data_owned = ais_data.into();
-    #[cfg(all(not(feature = "std"), not(feature = "alloc")))]
-    let ais_data_owned = ais_data.try_into().map_err(|_| {
+    let message_type = ais_data
+        .first()
+        .copied()
+        .and_then(messages::dearmor)
+        .ok_or_else(|| {
+            nom::Err::Error(nom::error::Error::new(
+                ais_data,
+                nom::error::ErrorKind::Verify,
+            ))
+        })?;
+    let ais_data_owned = from_slice(ais_data).map_err(|_| {
         nom::Err::Failure(nom::error::Error::new(
             ais_data,
             nom::error::ErrorKind::TooLarge,
@@ -353,7 +355,6 @@ fn parse_ais_sentence(data: &[u8]) -> IResult<&[u8], AisSentence> {
 
 /// Named parser for an overall NMEA 0183 sentence
 fn parse_nmea_sentence(data: &[u8]) -> IResult<&[u8], (&[u8], AisSentence, u8)> {
-    #[cfg(any(feature = "std", feature = "alloc"))]
     if data.len() > MAX_SENTENCE_LINE_BYTES {
         return Err(nom::Err::Failure(nom::error::Error::new(
             data,
@@ -402,14 +403,9 @@ mod tests {
                 fragment_number: 1,
                 message_id: None,
                 channel: Some('A'),
-                #[cfg(any(feature = "std", feature = "alloc"))]
-                data: GOOD_CHECKSUM[AIS_START_IDX..AIS_END_IDX].into(),
-                #[cfg(all(not(feature = "std"), not(feature = "alloc")))]
-                data: GOOD_CHECKSUM[AIS_START_IDX..AIS_END_IDX]
-                    .try_into()
-                    .unwrap(),
+                data: from_slice(&GOOD_CHECKSUM[AIS_START_IDX..AIS_END_IDX]).unwrap(),
                 fill_bit_count: 0,
-                message_type: 17,
+                message_type: 21,
                 message: None,
             }
         );
@@ -433,14 +429,9 @@ mod tests {
                 fragment_number: 1,
                 message_id: None,
                 channel: Some('A'),
-                #[cfg(any(feature = "std", feature = "alloc"))]
-                data: GOOD_CHECKSUM[AIS_START_IDX..AIS_END_IDX].into(),
-                #[cfg(all(not(feature = "std"), not(feature = "alloc")))]
-                data: GOOD_CHECKSUM[AIS_START_IDX..AIS_END_IDX]
-                    .try_into()
-                    .unwrap(),
+                data: from_slice(&GOOD_CHECKSUM[AIS_START_IDX..AIS_END_IDX]).unwrap(),
                 fill_bit_count: 0,
-                message_type: 17,
+                message_type: 21,
                 message: None,
             }
         );
@@ -460,14 +451,9 @@ mod tests {
                 fragment_number: 1,
                 message_id: None,
                 channel: Some('A'),
-                #[cfg(any(feature = "std", feature = "alloc"))]
-                data: GOOD_CHECKSUM[AIS_START_IDX..AIS_END_IDX].into(),
-                #[cfg(all(not(feature = "std"), not(feature = "alloc")))]
-                data: GOOD_CHECKSUM[AIS_START_IDX..AIS_END_IDX]
-                    .try_into()
-                    .unwrap(),
+                data: from_slice(&GOOD_CHECKSUM[AIS_START_IDX..AIS_END_IDX]).unwrap(),
                 fill_bit_count: 0,
-                message_type: 17,
+                message_type: 21,
                 message: None,
             })
         );
@@ -529,14 +515,9 @@ mod tests {
                 fragment_number: 1,
                 message_id: None,
                 channel: Some('A'),
-                #[cfg(any(feature = "std", feature = "alloc"))]
-                data: GOOD_CHECKSUM[AIS_START_IDX..AIS_END_IDX].into(),
-                #[cfg(all(not(feature = "std"), not(feature = "alloc")))]
-                data: GOOD_CHECKSUM[AIS_START_IDX..AIS_END_IDX]
-                    .try_into()
-                    .unwrap(),
+                data: from_slice(&GOOD_CHECKSUM[AIS_START_IDX..AIS_END_IDX]).unwrap(),
                 fill_bit_count: 0,
-                message_type: 17,
+                message_type: 21,
                 message: None,
             }
         );

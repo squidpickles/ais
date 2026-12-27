@@ -5,17 +5,31 @@ pub fn parse_speed_over_ground(data: u16) -> Option<f32> {
     }
 }
 
-pub fn parse_longitude(data: i32) -> Option<f32> {
+pub fn parse_longitude(data: i32) -> Option<f64> {
     match data {
         108_600_000 => None,
-        _ => Some(data as f32 / 600_000.0),
+        _ => Some(data as f64 / 600_000.0),
     }
 }
 
-pub fn parse_latitude(data: i32) -> Option<f32> {
+pub fn parse_latitude(data: i32) -> Option<f64> {
     match data {
         54_600_000 => None,
-        _ => Some(data as f32 / 600_000.0),
+        _ => Some(data as f64 / 600_000.0),
+    }
+}
+
+pub fn parse_longitude_min_10(data: i32) -> Option<f64> {
+    match data {
+        108_600 => None,
+        _ => Some(data as f64 / 600.0),
+    }
+}
+
+pub fn parse_latitude_min_10(data: i32) -> Option<f64> {
+    match data {
+        54_600 => None,
+        _ => Some(data as f64 / 600.0),
     }
 }
 

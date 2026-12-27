@@ -1,16 +1,13 @@
-use ais::lib;
-
 use ais::sentence::{AisFragments, AisParser};
-use lib::std::io::BufRead;
-
-use lib::std::io;
+use std::io;
+use std::io::BufRead;
 
 fn parse_nmea_line(parser: &mut AisParser, line: &[u8]) -> Result<(), ais::errors::Error> {
     let sentence = parser.parse(line)?;
     if let AisFragments::Complete(sentence) = sentence {
         println!(
             "{:?}\t{:?}",
-            lib::std::str::from_utf8(line).unwrap(),
+            String::from_utf8_lossy(line),
             sentence.message
         );
     }
@@ -28,7 +25,7 @@ fn main() {
             .map(|line| line.unwrap())
             .for_each(|line| {
                 parse_nmea_line(&mut parser, &line).unwrap_or_else(|err| {
-                    eprintln!("{:?}\t{:?}", lib::std::str::from_utf8(&line).unwrap(), err);
+                    eprintln!("{:?}\t{:?}", String::from_utf8_lossy(&line), err);
                 });
             });
     }

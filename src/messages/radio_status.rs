@@ -1,13 +1,27 @@
-use super::parsers::u8_to_bool;
-use nom::bits::complete::take as take_bits;
-use nom::combinator::map;
-use nom::error::ErrorKind;
-use nom::IResult;
+use super::bits::BitReader;
+use crate::errors::Result;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum RadioStatus {
     Sotdma(SotdmaMessage),
     Itdma(ItdmaMessage),
+}
+
+impl RadioStatus {
+    pub(crate) fn read_for_type(bits: &mut BitReader, message_type: u8) -> Option<Self> {
+        match message_type {
+            3 => ItdmaMessage::read(bits).map(Self::Itdma).ok(),
+            _ => SotdmaMessage::read(bits).map(Self::Sotdma).ok(),
+        }
+    }
+
+    pub(crate) fn read_with_selector(bits: &mut BitReader) -> Option<Self> {
+        if bits.bool().ok()? {
+            ItdmaMessage::read(bits).map(Self::Itdma).ok()
+        } else {
+            SotdmaMessage::read(bits).map(Self::Sotdma).ok()
+        }
+    }
 }
 
 #[derive(Debug, PartialEq, Eq, Copy, Clone)]
@@ -41,37 +55,18 @@ pub enum SubMessage {
 }
 
 impl SubMessage {
-    fn parse(input: (&[u8], usize), slot_timeout: u8) -> IResult<(&[u8], usize), SubMessage> {
-        match slot_timeout {
-            0 => Self::slot_offset(input),
-            1 => Self::utc_hour_and_minute(input),
-            2 | 4 | 6 => {
-                let (data, slot_number) = Self::subm_u16(input)?;
-                Ok((data, SubMessage::SlotNumber(slot_number)))
+    fn read(bits: &mut BitReader, slot_timeout: u8) -> Result<Self> {
+        Ok(match slot_timeout {
+            0 => Self::SlotOffset(bits.u16(14)? as i16),
+            1 => {
+                let hour = bits.u8(5)?;
+                let minute = bits.skip(1)?.u8(6)?;
+                bits.skip(2)?;
+                Self::UtcHourAndMinute(hour, minute)
             }
-            3 | 5 | 7 => {
-                let (data, slot_number) = Self::subm_u16(input)?;
-                Ok((data, SubMessage::ReceivedStations(slot_number)))
-            }
-            _ => unreachable!(),
-        }
-    }
-
-    fn utc_hour_and_minute(data: (&[u8], usize)) -> IResult<(&[u8], usize), Self> {
-        let (data, hour) = take_bits(5u8)(data)?;
-        let (data, _spare) = take_bits::<_, u8, _, _>(1u8)(data)?;
-        let (data, minute) = take_bits(6u8)(data)?;
-        let (data, _spare) = take_bits::<_, u8, _, _>(2u8)(data)?;
-        Ok((data, Self::UtcHourAndMinute(hour, minute)))
-    }
-
-    fn slot_offset(data: (&[u8], usize)) -> IResult<(&[u8], usize), Self> {
-        let (data, slot_offset) = take_bits(14u16)(data)?;
-        Ok((data, Self::SlotOffset(slot_offset)))
-    }
-
-    fn subm_u16(data: (&[u8], usize)) -> IResult<(&[u8], usize), u16> {
-        take_bits(14u16)(data)
+            2 | 4 | 6 => Self::SlotNumber(bits.u16(14)?),
+            _ => Self::ReceivedStations(bits.u16(14)?),
+        })
     }
 }
 
@@ -83,18 +78,14 @@ pub struct SotdmaMessage {
 }
 
 impl SotdmaMessage {
-    pub fn parse(data: (&[u8], usize)) -> IResult<(&[u8], usize), RadioStatus> {
-        let (data, sync_state) = map(take_bits(2u8), SyncState::parse)(data)?;
-        let (data, slot_timeout) = take_bits(3u8)(data)?;
-        let (data, sub_message) = SubMessage::parse(data, slot_timeout)?;
-        Ok((
-            data,
-            RadioStatus::Sotdma(Self {
-                sync_state,
-                slot_timeout,
-                sub_message,
-            }),
-        ))
+    pub(crate) fn read(bits: &mut BitReader) -> Result<Self> {
+        let sync_state = SyncState::parse(bits.u8(2)?);
+        let slot_timeout = bits.u8(3)?;
+        Ok(Self {
+            sync_state,
+            slot_timeout,
+            sub_message: SubMessage::read(bits, slot_timeout)?,
+        })
     }
 }
 
@@ -107,30 +98,12 @@ pub struct ItdmaMessage {
 }
 
 impl ItdmaMessage {
-    pub fn parse(data: (&[u8], usize)) -> IResult<(&[u8], usize), RadioStatus> {
-        let (data, sync_state) = map(take_bits(2u8), SyncState::parse)(data)?;
-        let (data, slot_increment) = take_bits(13u16)(data)?;
-        let (data, num_slots) = take_bits(3u8)(data)?;
-        let (data, keep) = map(take_bits(1u8), u8_to_bool)(data)?;
-        Ok((
-            data,
-            RadioStatus::Itdma(Self {
-                sync_state,
-                slot_increment,
-                num_slots,
-                keep,
-            }),
-        ))
-    }
-}
-
-pub fn parse_radio(input: (&[u8], usize), msg_type: u8) -> IResult<(&[u8], usize), RadioStatus> {
-    match msg_type {
-        1 | 2 | 4 | 11 | 9 => SotdmaMessage::parse(input),
-        3 => ItdmaMessage::parse(input),
-        _ => Err(nom::Err::Failure(nom::error::Error::new(
-            input,
-            ErrorKind::Digit,
-        ))),
+    pub(crate) fn read(bits: &mut BitReader) -> Result<Self> {
+        Ok(Self {
+            sync_state: SyncState::parse(bits.u8(2)?),
+            slot_increment: bits.u16(13)? as i16,
+            num_slots: bits.u8(3)?,
+            keep: bits.bool()?,
+        })
     }
 }

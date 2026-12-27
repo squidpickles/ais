@@ -1,6 +1,8 @@
 //! AIS parsing library, for reading AIS NMEA sentences
 //!
 //! Given an NMEA stream, this library can extract various AIS message types in more detail.
+//! Messages of a type that is not decoded are returned as
+//! [`messages::AisMessage::Unsupported`].
 //!
 //! # Example:
 //! ```
@@ -32,47 +34,7 @@
 //! ```
 #![cfg_attr(not(feature = "std"), no_std)]
 
-#[doc(hidden)]
-/// standard library stuff available crate-wide, regardless of `no_std` state
-pub mod lib {
-    #[cfg(all(not(feature = "std"), not(feature = "alloc")))]
-    pub mod std {
-        pub use core::{borrow, cmp, fmt, mem, result, str};
-
-        pub mod vec {
-            pub use heapless::Vec;
-        }
-
-        pub mod string {
-            pub use heapless::String;
-        }
-
-        pub trait Error: fmt::Debug + fmt::Display {
-            fn source(&self) -> Option<&(dyn Error + 'static)> {
-                None
-            }
-        }
-    }
-    #[cfg(all(not(feature = "std"), feature = "alloc"))]
-    pub mod std {
-        extern crate alloc;
-        pub use alloc::{borrow, fmt, format, str, string, vec};
-        pub use core::{cmp, mem, result};
-
-        pub trait Error: fmt::Debug + fmt::Display {
-            fn source(&self) -> Option<&(dyn Error + 'static)> {
-                None
-            }
-        }
-    }
-
-    #[cfg(feature = "std")]
-    pub mod std {
-        #[doc(hidden)]
-        pub use std::{borrow, cmp, error, fmt, format, io, mem, result, str, string, vec};
-    }
-}
-
+mod collections;
 pub mod errors;
 pub mod iter;
 pub mod messages;
@@ -87,6 +49,14 @@ mod test_helpers {
     /// Compares two `f32`s, assuming they are both numeric, and panics if they differ
     pub fn f32_equal_naive(a: f32, b: f32) {
         if (a - b).abs() >= f32::EPSILON {
+            panic!("float {} != {}", a, b);
+        }
+    }
+
+    #[inline]
+    /// Compares two `f64`s, assuming they are both numeric, and panics if they differ
+    pub fn f64_equal_naive(a: f64, b: f64) {
+        if (a - b).abs() >= 1e-9 {
             panic!("float {} != {}", a, b);
         }
     }

@@ -3,6 +3,47 @@
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.0] - Unreleased
+### Added
+- Support for message type 23 (Group Assignment Command)
+- `AisMessage::message_type()`, `repeat_indicator()`, `mmsi()` and `name()`
+- `AisMessage::Unsupported` and `UnsupportedMessage`, for messages of a type that is not decoded
+- `messages::Bitstream`, which holds unarmored data and its exact length in bits
+- `types::AsciiString`, `Ais6BitText` and `BinaryPayload`
+- `navigation::parse_longitude_min_10()` and `parse_latitude_min_10()`
+
+### Changed
+- **Breaking:** longitude and latitude are now `f64`, including the return types of `navigation::parse_longitude()` and `parse_latitude()`
+- **Breaking:** `messages::unarmor()` returns a `Bitstream`
+- **Breaking:** `messages::parse()` and each message type's `parse()` take a `&Bitstream`; `parse()` is now an inherent method
+- **Breaking:** message lengths are now exact. A message missing required fields is an error rather than being completed from padding bits, while unused trailing spare bits may be omitted
+- **Breaking:** `radio_status` is now an `Option`, and is `None` when a message is too short to hold it
+- **Breaking:** binary data (types 6, 8 and 17) no longer includes extra padding bytes; a final partial byte is padded with zeros
+- **Breaking:** unsupported message types are returned as `AisMessage::Unsupported`, and `Error::UnsupportedMessageType` is removed
+- **Breaking:** `Error` is now `#[non_exhaustive]`, has a new `UnexpectedEndOfData` variant, and is no longer `Copy` without `alloc`
+- `messages::unarmor()` is faster, decoding four characters at a time with a lookup table ([#27](https://github.com/squidpickles/ais/pull/27), thanks [@henrikholm](https://github.com/henrikholm))
+- Types 7 and 13 share one `Acknowledgement` type, still exported from both modules
+- Text in all messages is decoded without intermediate allocations, and message decoding no longer uses `nom`
+- The `std` feature now enables the `alloc` feature
+- Default features of `heapless` are disabled
+
+### Fixed
+- `AisSentence::message_type` is now decoded from the armored payload, and fragments report the type of the first fragment
+- Interrogation (type 15) second station is no longer misaligned
+- Standard SAR Aircraft Position Report (type 9) now reads the communication state selector, fixing `radio_status`
+- Long Range AIS Broadcast (type 27) "not available" longitude and latitude are now `None`
+- Binary Acknowledge (type 7) and Safety-Related Acknowledge (type 13) no longer report an extra acknowledgement read from padding
+- Static and Voyage Related Data (type 5) messages cut short before the DTE flag now report `Dte::NotReady`
+- Addressed Safety-Related Messages (type 12) with no text are accepted
+- `aisparser` no longer panics on input that is not UTF-8
+
+### Removed
+- **Breaking:** the `AisMessageType` trait, along with the `name()` method it gave each message type; use `AisMessage::name()`
+- **Breaking:** `messages::message_type()`
+- **Breaking:** the `parse()` functions of sub-structures (`radio_status::parse_radio()`, `SotdmaMessage`, `ItdmaMessage`, `Acknowledgement`, `SlotReservation`, and the interrogation `Station` and `Message`)
+- **Breaking:** the unused `CarrierSense` and `AssignedMode` enums in `binary_broadcast_message`; use `standard_class_b_position_report::CarrierSense` and `types::AssignedMode`
+- **Breaking:** the hidden `ais::lib` module
+
 ## [0.12.0] - 2024-10-07
 ### Added
 - Support for message type 6 (Binary Addressed Message) (thanks [@salsabiljb](https://github.com/salsabiljb))

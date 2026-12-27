@@ -1,8 +1,6 @@
 //! UTC/Date Inquiry (type 10)
-use super::AisMessageType;
+use super::Bitstream;
 use crate::errors::Result;
-use nom::bits::{bits, complete::take as take_bits};
-use nom::IResult;
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct UtcDateInquiry {
@@ -12,36 +10,16 @@ pub struct UtcDateInquiry {
     pub dest_mmsi: u32,
 }
 
-impl<'a> AisMessageType<'a> for UtcDateInquiry {
-    fn name(&self) -> &'static str {
-        "UTC/Date Inquiry"
+impl UtcDateInquiry {
+    pub fn parse(bits: &Bitstream) -> Result<Self> {
+        let mut bits = bits.reader();
+        Ok(Self {
+            message_type: bits.u8(6)?,
+            repeat_indicator: bits.u8(2)?,
+            mmsi: bits.u32(30)?,
+            dest_mmsi: bits.skip(2)?.u32(30)?,
+        })
     }
-
-    fn parse(data: &'a [u8]) -> Result<Self> {
-        let (_, report) = parse_base(data)?;
-        Ok(report)
-    }
-}
-
-fn parse_base(data: &[u8]) -> IResult<&[u8], UtcDateInquiry> {
-    bits(move |data| -> IResult<_, _> {
-        let (data, message_type) = take_bits(6u8)(data)?;
-        let (data, repeat_indicator) = take_bits(2u8)(data)?;
-        let (data, mmsi) = take_bits(30u32)(data)?;
-        let (data, _spare1) = take_bits::<_, u8, _, _>(2u8)(data)?;
-        let (data, dest_mmsi) = take_bits(30u32)(data)?;
-        let (data, _spare2) = take_bits::<_, u8, _, _>(2u8)(data)?;
-
-        Ok((
-            data,
-            UtcDateInquiry {
-                message_type,
-                repeat_indicator,
-                mmsi,
-                dest_mmsi,
-            },
-        ))
-    })(data)
 }
 
 #[cfg(test)]
@@ -52,7 +30,7 @@ mod tests {
     fn test_type10_example_a() {
         let bytestream = b":5MlU41GMK6@";
         let bitstream = crate::messages::unarmor(bytestream, 0).unwrap();
-        let report = UtcDateInquiry::parse(bitstream.as_ref()).unwrap();
+        let report = UtcDateInquiry::parse(&bitstream).unwrap();
 
         assert_eq!(report.message_type, 10);
         assert_eq!(report.repeat_indicator, 0);
@@ -64,7 +42,7 @@ mod tests {
     fn test_type10_example_b() {
         let bytestream = b":6TMCD1GOS60";
         let bitstream = crate::messages::unarmor(bytestream, 0).unwrap();
-        let report = UtcDateInquiry::parse(bitstream.as_ref()).unwrap();
+        let report = UtcDateInquiry::parse(&bitstream).unwrap();
 
         assert_eq!(report.message_type, 10);
         assert_eq!(report.repeat_indicator, 0);

@@ -16,13 +16,13 @@ If your NMEA source is sending UDP packets to port 4722, for example:
 nc -u -l 4722 | cargo run
 ```
 
-You should start seeing messages stream in:
+You should start seeing messages stream in, each printed after the sentence it came from. For example (sentences omitted here):
 
 ```
-AidToNavigationReport(AidToNavigationReport { message_type: 21, repeat_indicator: 1, mmsi: 993692016, aid_type: Some(ReferencePoint), name: "6W", accuracy: Unaugmented, longitude: Some(-122.80445), latitude: Some(37.705833), dimension_to_bow: 0, dimension_to_stern: 0, dimension_to_port: 0, dimension_to_starboard: 0, epfd_type: Some(Surveyed), utc_second: 61, off_position: false, regional_reserved: 0, raim: false, virtual_aid: false, assigned_mode: false })
-BaseStationReport(BaseStationReport { message_type: 4, repeat_indicator: 0, mmsi: 3669710, year: Some(2020), month: Some(4), day: Some(18), hour: Some(8), minute: Some(46), second: Some(40), fix_quality: DGPS, longitude: Some(-122.42347), latitude: Some(37.96206), epfd_type: None, raim: true, radio_status: Sotdma(SotdmaMessage { sync_state: UtcDirect, slot_timeout: 0, sub_message: SlotOffset(2250) }) })
-PositionReport(PositionReport { message_type: 1, repeat_indicator: 0, mmsi: 367625810, navigation_status: Some(UnderWayUsingEngine), rate_of_turn: Some(RateOfTurn { raw: 0 }), speed_over_ground: Some(0.1), position_accuracy: DGPS, longitude: Some(-122.398), latitude: Some(37.80256), course_over_ground: Some(343.8), true_heading: Some(55), timestamp: 41, maneuver_indicator: None, raim: false, radio_status: Sotdma(SotdmaMessage { sync_state: UtcDirect, slot_timeout: 2, sub_message: SlotNumber(1524) }) })
-BaseStationReport(BaseStationReport { message_type: 4, repeat_indicator: 0, mmsi: 3669145, year: Some(2020), month: Some(4), day: Some(18), hour: Some(8), minute: Some(46), second: Some(41), fix_quality: DGPS, longitude: Some(-122.46484), latitude: Some(37.794273), epfd_type: None, raim: true, radio_status: Sotdma(SotdmaMessage { sync_state: UtcDirect, slot_timeout: 3, sub_message: ReceivedStations(187) }) })
+Some(AidToNavigationReport(AidToNavigationReport { message_type: 21, repeat_indicator: 0, mmsi: 993692028, aid_type: Some(BeaconSpecialMark), name: "SF OAK BAY BR VAIS E", accuracy: Unaugmented, longitude: Some(-122.36986666666667), latitude: Some(37.80562166666667), dimension_to_bow: 0, dimension_to_stern: 0, dimension_to_port: 0, dimension_to_starboard: 0, epfd_type: Some(Surveyed), utc_second: 61, off_position: false, regional_reserved: 0, raim: false, virtual_aid: true, assigned_mode: false }))
+Some(BaseStationReport(BaseStationReport { message_type: 4, repeat_indicator: 0, mmsi: 3669145, year: Some(2017), month: Some(11), day: Some(22), hour: 5, minute: Some(52), second: Some(1), fix_quality: Dgps, longitude: Some(-122.46482), latitude: Some(37.7943), epfd_type: None, raim: true, radio_status: Sotdma(SotdmaMessage { sync_state: UtcDirect, slot_timeout: 3, sub_message: ReceivedStations(196) }) }))
+Some(PositionReport(PositionReport { message_type: 3, repeat_indicator: 0, mmsi: 305115000, navigation_status: Some(Moored), rate_of_turn: Some(RateOfTurn { raw: 0 }), speed_over_ground: Some(0.0), position_accuracy: Unaugmented, longitude: Some(1.29859), latitude: Some(51.95894333333333), course_over_ground: Some(126.0), true_heading: Some(126), timestamp: 52, maneuver_indicator: None, raim: false, radio_status: Itdma(ItdmaMessage { sync_state: UtcDirect, slot_increment: 3744, num_slots: 6, keep: false }) }))
+Some(BaseStationReport(BaseStationReport { message_type: 4, repeat_indicator: 0, mmsi: 3669145, year: Some(2017), month: Some(11), day: Some(22), hour: 5, minute: Some(52), second: Some(31), fix_quality: Dgps, longitude: Some(-122.46480666666666), latitude: Some(37.794315), epfd_type: None, raim: true, radio_status: Sotdma(SotdmaMessage { sync_state: UtcDirect, slot_timeout: 3, sub_message: ReceivedStations(196) }) }))
 ```
 
 ## Use it as a library
@@ -59,29 +59,39 @@ if let AisFragments::Complete(sentence) = parser.parse(line)? {
 
 ## Supported message types
 
-Right now, only a few common types are supported. They are:
+These message types are decoded:
 
 - Position Report (types 1-3)
 - Base Station Report (type 4)
 - Static and Voyage Related Data (type 5)
+- Binary Addressed Message (type 6)
+- Binary Acknowledge (type 7)
 - Binary Broadcast Message (type 8)
+- Standard SAR Aircraft Position Report (type 9)
+- UTC/Date Inquiry (type 10)
 - UTC/Date Response (type 11)
+- Addressed Safety-Related Message (type 12)
+- Safety-Related Acknowledgment (type 13)
+- Safety-Related Broadcast Message (type 14)
 - Interrogation (type 15)
+- Assignment Mode Command (type 16)
 - DGNSS Broadcast Binary Message (type 17)
-- Static Class B Position Report (type 18)
+- Standard Class B Position Report (type 18)
 - Extended Class B Position Report (type 19)
 - Data Link Management Message (type 20)
 - Aid to Navigation Report (type 21)
+- Group Assignment Command (type 23)
 - Static Data Report (type 24)
+- Long Range AIS Broadcast Message (type 27)
 
-Others to come soon, I hope!
+Messages of any other type are returned as `AisMessage::Unsupported`, which still provides the message type, repeat indicator and MMSI. New types may be added as variants, so include a `_` arm when matching on `AisMessage`.
 
 ## `no_std` support
 
 This library has experimental support for `no_std`; add the library like this to your `Cargo.toml`:
 
-```yaml
-ais = { version = "0.9", default-features = false }
+```toml
+ais = { version = "0.13", default-features = false }
 ```
 
 Some AIS messages have variable length fields; this is accomplished using [`heapless`](https://crates.io/crates/heapless) `Vec` and `String` types, allocating the maximum possible data size on the stack.

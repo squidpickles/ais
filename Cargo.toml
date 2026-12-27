@@ -1,6 +1,6 @@
 [package]
 name = "ais"
-version = "0.12.0"
+version = "0.13.0"
 authors = ["Kevin R <sweetpea-git@tentacle.net>"]
 description = "An Automatic Identification System (AIS) parser library"
 homepage = "https://github.com/squidpickles/ais"
@@ -10,16 +10,16 @@ readme = "README.md"
 keywords = ["ais", "nmea"]
 categories = ["parser-implementations"]
 license = "Apache-2.0"
-edition = "2021"
+edition = "2024"
 
 [features]
-std = ["nom/std"]
-alloc = ["nom/alloc"]
+std = ["alloc"]
+alloc = []
 default = ["std"]
 
 [dependencies]
 nom = { version = "7", default-features = false }
-heapless = { version = "0.7" }
+heapless = { version = "0.7", default-features = false }
 
 [[bin]]
 name = "aisparser"

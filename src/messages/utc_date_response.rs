@@ -1,13 +1,10 @@
-//! Base Station Report (type 4)
+//! UTC/Date Response (type 11)
+use super::datetime::*;
 use super::navigation::*;
-use super::parsers::*;
-use super::radio_status::{parse_radio, RadioStatus};
+use super::radio_status::RadioStatus;
 use super::types::*;
-use super::AisMessageType;
+use super::Bitstream;
 use crate::errors::Result;
-use nom::bits::{bits, complete::take as take_bits};
-use nom::combinator::map;
-use nom::IResult;
 
 #[derive(Debug, PartialEq)]
 pub struct UtcDateResponse {
@@ -21,63 +18,36 @@ pub struct UtcDateResponse {
     pub minute: Option<u8>,
     pub second: Option<u8>,
     pub fix_quality: Accuracy,
-    pub longitude: Option<f32>,
-    pub latitude: Option<f32>,
+    pub longitude: Option<f64>,
+    pub latitude: Option<f64>,
     pub epfd_type: Option<EpfdType>,
     pub raim: bool,
-    pub radio_status: RadioStatus,
+    /// `None` if the message was cut short
+    pub radio_status: Option<RadioStatus>,
 }
 
-impl<'a> AisMessageType<'a> for UtcDateResponse {
-    fn name(&self) -> &'static str {
-        "UTC/Date Response"
+impl UtcDateResponse {
+    pub fn parse(bits: &Bitstream) -> Result<Self> {
+        let mut bits = bits.reader();
+        let message_type = bits.u8(6)?;
+        Ok(Self {
+            message_type,
+            repeat_indicator: bits.u8(2)?,
+            mmsi: bits.u32(30)?,
+            year: parse_year(bits.u16(14)?),
+            month: parse_month(bits.u8(4)?),
+            day: parse_day(bits.u8(5)?),
+            hour: bits.u8(5)?,
+            minute: parse_minsec(bits.u8(6)?),
+            second: parse_minsec(bits.u8(6)?),
+            fix_quality: Accuracy::parse(bits.u8(1)?),
+            longitude: parse_longitude(bits.i32(28)?),
+            latitude: parse_latitude(bits.i32(27)?),
+            epfd_type: EpfdType::parse(bits.u8(4)?),
+            raim: bits.skip(10)?.bool()?,
+            radio_status: RadioStatus::read_for_type(&mut bits, message_type),
+        })
     }
-
-    fn parse(data: &[u8]) -> Result<Self> {
-        let (_, report) = parse_base(data)?;
-        Ok(report)
-    }
-}
-
-fn parse_base(data: &[u8]) -> IResult<&[u8], UtcDateResponse> {
-    bits(move |data| -> IResult<_, _> {
-        let (data, message_type) = take_bits(6u8)(data)?;
-        let (data, repeat_indicator) = take_bits(2u8)(data)?;
-        let (data, mmsi) = take_bits(30u32)(data)?;
-        let (data, year) = parse_year(data)?;
-        let (data, month) = parse_month(data)?;
-        let (data, day) = parse_day(data)?;
-        let (data, hour) = parse_hour(data)?;
-        let (data, minute) = parse_minsec(data)?;
-        let (data, second) = parse_minsec(data)?;
-        let (data, fix_quality) = map(take_bits(1u8), Accuracy::parse)(data)?;
-        let (data, longitude) = map(|data| signed_i32(data, 28), parse_longitude)(data)?;
-        let (data, latitude) = map(|data| signed_i32(data, 27), parse_latitude)(data)?;
-        let (data, epfd_type) = map(take_bits(4u8), EpfdType::parse)(data)?;
-        let (data, _spare) = take_bits::<_, u8, _, _>(10u8)(data)?;
-        let (data, raim) = map(take_bits(1u8), u8_to_bool)(data)?;
-        let (data, radio_status) = parse_radio(data, message_type)?;
-        Ok((
-            data,
-            UtcDateResponse {
-                message_type,
-                repeat_indicator,
-                mmsi,
-                year,
-                month,
-                day,
-                hour,
-                minute,
-                second,
-                fix_quality,
-                longitude,
-                latitude,
-                epfd_type,
-                raim,
-                radio_status,
-            },
-        ))
-    })(data)
 }
 
 #[cfg(test)]
@@ -92,7 +62,7 @@ mod tests {
     fn test_type11() {
         let bytestream = b";03sl8AvA;5AO7gnf@<FdSA00000";
         let bitstream = crate::messages::unarmor(bytestream, 0).unwrap();
-        let message = UtcDateResponse::parse(bitstream.as_ref()).unwrap();
+        let message = UtcDateResponse::parse(&bitstream).unwrap();
         assert_eq!(message.message_type, 11);
         assert_eq!(message.repeat_indicator, 0);
         assert_eq!(message.mmsi, 4125729);
@@ -103,11 +73,11 @@ mod tests {
         assert_eq!(message.minute, Some(17));
         assert_eq!(message.second, Some(31));
         assert_eq!(message.fix_quality, Accuracy::Unaugmented);
-        f32_equal_naive(message.longitude.unwrap(), 108.32119);
-        f32_equal_naive(message.latitude.unwrap(), 21.591275);
+        f64_equal_naive(message.longitude.unwrap(), 64_992_712.0 / 600_000.0);
+        f64_equal_naive(message.latitude.unwrap(), 12_954_765.0 / 600_000.0);
         assert_eq!(message.epfd_type, Some(EpfdType::Gps));
         assert!(!message.raim);
-        if let RadioStatus::Sotdma(radio_status) = message.radio_status {
+        if let Some(RadioStatus::Sotdma(radio_status)) = message.radio_status {
             assert_eq!(radio_status.sync_state, SyncState::UtcDirect);
             assert_eq!(radio_status.slot_timeout, 0);
             assert_eq!(radio_status.sub_message, SubMessage::SlotOffset(0));

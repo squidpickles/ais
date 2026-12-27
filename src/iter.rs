@@ -228,8 +228,7 @@ mod tests {
     use crate::sentence::MAX_SENTENCE_LINE_BYTES;
     use std::io::Cursor;
 
-    const VALID: &[u8] =
-        b"!AIVDM,1,1,,B,E>kb9O9aS@7PUh10dh19@;0Tah2cWrfP:l?M`00003vP100,0*01";
+    const VALID: &[u8] = b"!AIVDM,1,1,,B,E>kb9O9aS@7PUh10dh19@;0Tah2cWrfP:l?M`00003vP100,0*01";
 
     #[test]
     fn oversized_line_without_newline_yields_error_then_none() {

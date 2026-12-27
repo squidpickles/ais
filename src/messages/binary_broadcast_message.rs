@@ -1,6 +1,6 @@
 //! Binary Broadcast Message (type 8)
-use super::types::BinaryPayload;
 use super::Bitstream;
+use super::types::BinaryPayload;
 use crate::errors::Result;
 
 pub type MessageData = BinaryPayload;

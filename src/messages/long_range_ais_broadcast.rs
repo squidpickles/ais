@@ -1,7 +1,7 @@
 //! Long Range AIS Broadcast message (type 27)
+use super::Bitstream;
 use super::navigation::*;
 use super::position_report::NavigationStatus;
-use super::Bitstream;
 use crate::errors::Result;
 
 #[derive(Debug, PartialEq)]

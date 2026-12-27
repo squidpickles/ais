@@ -1,7 +1,7 @@
 //! Interrogation (type 15)
-use super::bits::BitReader;
 use super::Bitstream;
-use crate::collections::{push, List};
+use super::bits::BitReader;
+use crate::collections::{List, push};
 use crate::errors::Result;
 
 #[derive(Debug, PartialEq, Eq)]

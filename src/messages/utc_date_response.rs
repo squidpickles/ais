@@ -1,9 +1,9 @@
 //! UTC/Date Response (type 11)
+use super::Bitstream;
 use super::datetime::*;
 use super::navigation::*;
 use super::radio_status::RadioStatus;
 use super::types::*;
-use super::Bitstream;
 use crate::errors::Result;
 
 #[derive(Debug, PartialEq)]

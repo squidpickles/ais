@@ -1,6 +1,6 @@
 //! Binary Addressed Message (type 6)
-use super::types::BinaryPayload;
 use super::Bitstream;
+use super::types::BinaryPayload;
 use crate::errors::Result;
 
 pub type MessageData = BinaryPayload;

@@ -1,15 +1,15 @@
 //! Handlers for AIS messages at the NMEA sentence layer
 
-use crate::collections::{extend_from_slice, from_slice, List};
+use crate::collections::{List, extend_from_slice, from_slice};
 use crate::errors::{Error, Result};
 use crate::messages::{self, AisMessage};
+use nom::IResult;
 use nom::branch::alt;
 use nom::bytes::complete::{tag, take, take_until};
 use nom::character::complete::{anychar, digit1};
 use nom::combinator::{map, map_res, opt, peek, verify};
 use nom::number::complete::hex_u32;
 use nom::sequence::{delimited, terminated};
-use nom::IResult;
 
 pub const MAX_SENTENCE_SIZE_BYTES: usize = 384;
 

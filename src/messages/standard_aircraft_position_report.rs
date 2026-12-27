@@ -1,8 +1,8 @@
 //! Standard SAR Aircraft Position Report (type 9)
+use super::Bitstream;
 use super::navigation::*;
 use super::radio_status::RadioStatus;
 use super::types::{AssignedMode, Dte};
-use super::Bitstream;
 use crate::errors::Result;
 
 #[derive(Debug, PartialEq)]

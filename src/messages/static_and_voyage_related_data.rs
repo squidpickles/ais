@@ -1,7 +1,7 @@
 //! Static and Voyage Related Data (type 5)
+use super::Bitstream;
 use super::datetime::*;
 use super::types::*;
-use super::Bitstream;
 use crate::errors::Result;
 
 #[derive(Debug, PartialEq)]

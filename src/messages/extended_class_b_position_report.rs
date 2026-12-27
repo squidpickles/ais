@@ -1,7 +1,7 @@
 //! ExtendedClass B Position Report (type 19)
+use super::Bitstream;
 use super::navigation::*;
 use super::types::{AsciiString, AssignedMode, Dte, EpfdType, ShipType};
-use super::Bitstream;
 use crate::errors::Result;
 
 #[derive(Debug, PartialEq)]

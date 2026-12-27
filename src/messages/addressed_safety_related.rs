@@ -1,6 +1,6 @@
 //! Addressed Safety-Related Message (type 12)
-use super::types::Ais6BitText;
 use super::Bitstream;
+use super::types::Ais6BitText;
 use crate::errors::Result;
 
 #[derive(Debug, PartialEq)]

@@ -1,7 +1,8 @@
 //! Aid to Navigation Report (type 21)
+use super::Bitstream;
 use super::navigation::*;
 use super::types::*;
-use super::Bitstream;
+use crate::collections::Text;
 use crate::errors::Result;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -80,13 +81,19 @@ impl NavaidType {
     }
 }
 
+/// Name of an aid to navigation, which can be up to 34 characters long
+pub type AidName = Text<34>;
+
+const NAME_EXTENSION_START: usize = 272;
+const NAME_EXTENSION_BITS: usize = 88;
+
 #[derive(Debug, PartialEq)]
 pub struct AidToNavigationReport {
     pub message_type: u8,
     pub repeat_indicator: u8,
     pub mmsi: u32,
     pub aid_type: Option<NavaidType>,
-    pub name: AsciiString,
+    pub name: AidName,
     pub accuracy: Accuracy,
     pub longitude: Option<f64>,
     pub latitude: Option<f64>,
@@ -106,12 +113,15 @@ pub struct AidToNavigationReport {
 impl AidToNavigationReport {
     pub fn parse(bits: &Bitstream) -> Result<Self> {
         let mut bits = bits.reader();
+        let mut extension = bits.clone();
+        extension.skip(NAME_EXTENSION_START.min(bits.remaining()))?;
+        let extension_bits = NAME_EXTENSION_BITS.min(extension.remaining());
         Ok(Self {
             message_type: bits.u8(6)?,
             repeat_indicator: bits.u8(2)?,
             mmsi: bits.u32(30)?,
             aid_type: NavaidType::parse(bits.u8(5)?),
-            name: bits.text(120)?,
+            name: bits.extended_text(120, extension, extension_bits)?,
             accuracy: Accuracy::parse(bits.u8(1)?),
             longitude: parse_longitude(bits.i32(28)?),
             latitude: parse_latitude(bits.i32(27)?),
@@ -150,5 +160,13 @@ mod tests {
         f64_equal_naive(message.latitude.unwrap(), 22_874_830.0 / 600_000.0);
         assert_eq!(message.epfd_type, Some(EpfdType::Surveyed));
         assert!(!message.raim);
+    }
+
+    #[test]
+    fn test_type21_extended() {
+        let bytestream = b"E>jVEaw9RPh30a6h:;2Tb72ahFh0>aoOAB;w810888EP0<t=tMh";
+        let bitstream = crate::messages::unarmor(bytestream, 2).unwrap();
+        let message = AidToNavigationReport::parse(&bitstream).unwrap();
+        assert_eq!(message.name, "SEA FARM TVEITNES - 30717");
     }
 }

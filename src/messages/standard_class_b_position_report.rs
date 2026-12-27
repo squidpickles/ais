@@ -1,8 +1,8 @@
 //! Standard Class B Position Report (type 18)
+use super::Bitstream;
 use super::navigation::*;
 use super::radio_status::RadioStatus;
 use super::types::AssignedMode;
-use super::Bitstream;
 use crate::errors::Result;
 
 #[derive(Debug, PartialEq)]

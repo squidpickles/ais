@@ -1,7 +1,7 @@
 //! Common data types
 use super::bits::BitReader;
-use crate::collections::{push, List, Text};
-use crate::errors::Result;
+use crate::collections::{List, Text, push};
+use crate::errors::{Error, Result};
 
 /// Text of a fixed-length field, such as a name or call sign. The largest is 120 bits,
 /// or 20 characters.
@@ -210,9 +210,11 @@ impl ShipType {
     }
 }
 
-impl From<u8> for ShipType {
-    fn from(value: u8) -> Self {
-        ShipType::parse(value).unwrap()
+impl TryFrom<u8> for ShipType {
+    type Error = Error;
+
+    fn try_from(value: u8) -> Result<Self> {
+        Self::parse(value).ok_or_else(|| "Ship type not available or out of range".into())
     }
 }
 

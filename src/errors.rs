@@ -1,5 +1,5 @@
 //! Custom error types used by this crate
-use crate::collections::{error_message, ErrorMessage};
+use crate::collections::{ErrorMessage, error_message};
 use core::fmt;
 
 /// Custom `Result` to prepopulate `Error` type

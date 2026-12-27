@@ -18,6 +18,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking:** `messages::parse()` and each message type's `parse()` take a `&Bitstream`; `parse()` is now an inherent method
 - **Breaking:** message lengths are now exact. A message missing required fields is an error rather than being completed from padding bits, while unused trailing spare bits may be omitted
 - **Breaking:** `radio_status` is now an `Option`, and is `None` when a message is too short to hold it
+- **Breaking:** `u8` to `ShipType` conversion is now `TryFrom` instead of `From`, which panicked on 0 and values over 99
+- **Breaking:** Static Data Report (type 24) part B has a new `mothership_mmsi` field for auxiliary craft, whose dimensions are 0 when it is set
+- **Breaking:** `AidToNavigationReport::name` is now an `AidName`, which holds up to 34 characters without `alloc`
+- Edition 2024
 - **Breaking:** binary data (types 6, 8 and 17) no longer includes extra padding bytes; a final partial byte is padded with zeros
 - **Breaking:** unsupported message types are returned as `AisMessage::Unsupported`, and `Error::UnsupportedMessageType` is removed
 - **Breaking:** `Error` is now `#[non_exhaustive]`, has a new `UnexpectedEndOfData` variant, and is no longer `Copy` without `alloc`
@@ -35,6 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Binary Acknowledge (type 7) and Safety-Related Acknowledge (type 13) no longer report an extra acknowledgement read from padding
 - Static and Voyage Related Data (type 5) messages cut short before the DTE flag now report `Dte::NotReady`
 - Addressed Safety-Related Messages (type 12) with no text are accepted
+- Aid to Navigation Report (type 21) names longer than 20 characters are no longer cut off
 - `aisparser` no longer panics on input that is not UTF-8
 
 ### Removed

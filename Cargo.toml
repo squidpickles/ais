@@ -24,3 +24,6 @@ heapless = { version = "0.7", default-features = false }
 [[bin]]
 name = "aisparser"
 required-features = ["std"]
+
+[lints.cargo]
+unused_dependencies = "allow"

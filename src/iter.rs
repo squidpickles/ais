@@ -1,6 +1,6 @@
+use crate::AisParser;
 use crate::errors::Result;
 use crate::messages::AisMessage;
-use crate::AisParser;
 
 /// An iterator adapter that wraps an iterator of NMEA sentence lines and yields
 /// parsed [`AisMessage`]s. Incomplete (multi-fragment) sentences are accumulated
@@ -133,7 +133,7 @@ impl<R: BufRead> Iterator for AisMessageReader<R> {
                 Ok(LineOutcome::Overflow) => {
                     return Some(Err(Error::Nmea {
                         msg: "NMEA line exceeded maximum length".into(),
-                    }))
+                    }));
                 }
                 Ok(LineOutcome::Line) => {
                     let end = self

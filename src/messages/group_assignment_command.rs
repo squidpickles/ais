@@ -1,9 +1,9 @@
 //! Group Assignment Command (type 23)
 use core::time::Duration;
 
+use super::Bitstream;
 use super::navigation::*;
 use super::types::*;
-use super::Bitstream;
 use crate::errors::Result;
 
 #[derive(Debug, PartialEq)]

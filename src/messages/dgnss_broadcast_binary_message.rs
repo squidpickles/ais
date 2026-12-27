@@ -1,8 +1,8 @@
 //! DGNSS Broadcast Binary Message (type 17)
+use super::Bitstream;
 use super::bits::BitReader;
 use super::navigation::*;
 use super::types::BinaryPayload;
-use super::Bitstream;
 use crate::errors::Result;
 
 pub type CorrectionData = BinaryPayload;

@@ -1,6 +1,6 @@
 //! Safety-Related Broadcast Message (type 14)
-use super::types::Ais6BitText;
 use super::Bitstream;
+use super::types::Ais6BitText;
 use crate::errors::Result;
 
 #[derive(Debug, PartialEq)]

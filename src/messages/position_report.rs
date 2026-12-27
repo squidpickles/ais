@@ -1,7 +1,7 @@
 //! Position Report (types 1-3)
+use super::Bitstream;
 use super::navigation::*;
 use super::radio_status::RadioStatus;
-use super::Bitstream;
 use crate::errors::Result;
 
 #[derive(Debug, PartialEq)]

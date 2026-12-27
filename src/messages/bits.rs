@@ -1,6 +1,6 @@
 //! Bit-level access to unarmored AIS data
 use super::types::BinaryPayload;
-use crate::collections::{from_slice, push, TextBuffer};
+use crate::collections::{TextBuffer, from_slice, push};
 use crate::errors::{Error, Result};
 use crate::sentence::AisRawData;
 
@@ -129,32 +129,43 @@ impl BitReader<'_> {
     ///
     /// Characters past the capacity of the target type are discarded.
     pub fn text<T: TextBuffer>(&mut self, count: usize) -> Result<T> {
-        let chars = count / 6;
         let start = self.clone();
         self.skip(count)?;
+        Ok(trimmed_text(count / 6, |index| start.char_at(index)))
+    }
 
-        let char_at = |index: usize| -> u8 {
-            let mut reader = start.clone();
-            reader.pos += index * 6;
-            match reader.u8(6) {
-                Ok(value @ 0..=31) => value + 64,
-                Ok(value) => value,
-                Err(_) => b'@',
+    /// Reads text like [`Self::text()`], but which continues in the first `extension_count`
+    /// bits of `extension`, up to any `@` there
+    pub fn extended_text<T: TextBuffer>(
+        &mut self,
+        count: usize,
+        extension: Self,
+        extension_count: usize,
+    ) -> Result<T> {
+        let start = self.clone();
+        self.skip(count)?;
+        let chars = count / 6;
+        let extension_chars = (0..extension_count / 6)
+            .take_while(|&index| extension.char_at(index) != b'@')
+            .count();
+        Ok(trimmed_text(chars + extension_chars, |index| {
+            if index < chars {
+                start.char_at(index)
+            } else {
+                extension.char_at(index - chars)
             }
-        };
-        let (mut first, mut last) = (0, chars.min(T::CAPACITY));
-        while first < last && char_at(first) == b' ' {
-            first += 1;
+        }))
+    }
+
+    #[inline]
+    fn char_at(&self, index: usize) -> u8 {
+        let mut reader = self.clone();
+        reader.pos += index * 6;
+        match reader.u8(6) {
+            Ok(value @ 0..=31) => value + 64,
+            Ok(value) => value,
+            Err(_) => b'@',
         }
-        while first < last && char_at(last - 1) == b'@' {
-            last -= 1;
-        }
-        while first < last && char_at(last - 1) == b' ' {
-            last -= 1;
-        }
-        Ok((first..last)
-            .map(|index| char::from(char_at(index)))
-            .collect())
     }
 
     /// Reads everything that is left as text
@@ -171,6 +182,23 @@ impl BitReader<'_> {
         }
         Ok(bytes)
     }
+}
+
+#[inline]
+fn trimmed_text<T: TextBuffer>(chars: usize, char_at: impl Fn(usize) -> u8) -> T {
+    let (mut first, mut last) = (0, chars.min(T::CAPACITY));
+    while first < last && char_at(first) == b' ' {
+        first += 1;
+    }
+    while first < last && char_at(last - 1) == b'@' {
+        last -= 1;
+    }
+    while first < last && char_at(last - 1) == b' ' {
+        last -= 1;
+    }
+    (first..last)
+        .map(|index| char::from(char_at(index)))
+        .collect()
 }
 
 #[cfg(test)]

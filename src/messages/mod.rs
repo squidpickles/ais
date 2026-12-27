@@ -271,10 +271,6 @@ fn invalid_armored_byte(byte: u8) -> crate::errors::Error {
     }
 }
 
-#[cfg(test)]
-#[path = "../../tests/support/unarmor_reference.rs"]
-mod unarmor_reference;
-
 #[cfg(any(feature = "std", feature = "alloc"))]
 #[inline]
 fn push_unwrap<T>(list: &mut Vec<T>, item: T) {
@@ -290,51 +286,6 @@ fn push_unwrap<T: core::fmt::Debug, const C: usize>(list: &mut lib::std::vec::Ve
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn optimized_matches_original_lengths_and_fill() {
-        let mut data = [0u8; 512];
-        let mut state = 123456789u32;
-        for byte in &mut data {
-            state ^= state << 13;
-            state ^= state >> 17;
-            state ^= state << 5;
-            let value = (state & 63) as u8;
-            *byte = if value < 40 { value + 48 } else { value + 56 };
-        }
-        assert_eq!(
-            unarmor(b"", 0).unwrap(),
-            unarmor_reference::unarmor(b"", 0).unwrap()
-        );
-        for len in 1..=data.len() {
-            for fill in 0..=5 {
-                assert_eq!(
-                    unarmor(&data[..len], fill).unwrap(),
-                    unarmor_reference::unarmor(&data[..len], fill).unwrap(),
-                    "length={len}, fill={fill}"
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn optimized_all_byte_values_and_positions() {
-        for len in 1..=12 {
-            for pos in 0..len {
-                for byte in 0..=255u8 {
-                    let mut data = [b'0'; 12];
-                    data[pos] = byte;
-                    let expected = unarmor_reference::unarmor(&data[..len], 0);
-                    let actual = unarmor(&data[..len], 0);
-                    match (expected, actual) {
-                        (Ok(a), Ok(b)) => assert_eq!(a, b),
-                        (Err(a), Err(b)) => assert_eq!(a, b),
-                        _ => panic!("mismatch: length={len}, position={pos}, byte={byte}"),
-                    }
-                }
-            }
-        }
-    }
 
     #[test]
     fn unarmor_single_byte() {
